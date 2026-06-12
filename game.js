@@ -6,8 +6,9 @@
  * rival tiene en la mesa, puedes robarle esas cartas, pero solo
  * antes de sacar la siguiente. Si sacas un número que YA TIENES TÚ,
  * haces "pelusa": pierdes todas tus cartas y acaba tu turno.
- * La ronda acaba al agotarse el mazo. 3 rondas; gana quien acumule
- * más puntos. De 2 a 6 jugadores (o contra la máquina).
+ * Cada jugador tiene UN turno por ronda: cuando todos han sacado,
+ * se recuentan los puntos y empieza la siguiente mano. 3 rondas;
+ * gana quien acumule más puntos. De 2 a 6 jugadores (o contra la máquina).
  * =================================================== */
 
 const TOTAL_ROUNDS = 3;
@@ -22,6 +23,7 @@ const state = {
   discard: [],         // cartas retiradas por pelusa
   players: [],
   current: 0,          // índice del jugador que juega
+  turnsTaken: 0,       // turnos jugados en la ronda (1 por jugador)
   drawn: 0,            // cartas sacadas en el turno actual
   pendingSteal: null,  // número robable ahora mismo (o null)
   lastCard: null,
@@ -76,9 +78,67 @@ function vibrate(ms) {
   if (navigator.vibrate) navigator.vibrate(ms);
 }
 
+/* ---------- sonidos (Web Audio, sin archivos) ---------- */
+
+let audioCtx = null;
+
+// los navegadores móviles exigen crear el audio en un gesto del usuario
+function ensureAudio() {
+  if (!audioCtx) {
+    try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
+  }
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+
+function tone(freq, start, dur, type = 'triangle', vol = 0.22) {
+  if (!audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.value = freq;
+  const t0 = audioCtx.currentTime + start;
+  gain.gain.setValueAtTime(0.0001, t0);
+  gain.gain.linearRampToValueAtTime(vol, t0 + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  osc.connect(gain).connect(audioCtx.destination);
+  osc.start(t0);
+  osc.stop(t0 + dur + 0.05);
+}
+
+// aviso de que hay robo disponible: dos notas rápidas hacia arriba
+function playSteal() {
+  tone(880, 0, 0.12);
+  tone(1318, 0.12, 0.2);
+}
+
+// pelusa: bajada triste
+function playBust() {
+  tone(330, 0, 0.22, 'sawtooth', 0.14);
+  tone(247, 0.2, 0.22, 'sawtooth', 0.14);
+  tone(165, 0.4, 0.5, 'sawtooth', 0.16);
+}
+
+// cambio de ronda: tres notas ascendentes
+function playRound() {
+  tone(523, 0, 0.15);
+  tone(659, 0.15, 0.15);
+  tone(784, 0.3, 0.3);
+}
+
+// final de partida: fanfarria con acorde
+function playWin() {
+  tone(523, 0, 0.18);
+  tone(659, 0.16, 0.18);
+  tone(784, 0.32, 0.18);
+  tone(1047, 0.48, 0.55);
+  tone(659, 0.48, 0.55, 'triangle', 0.12);
+  tone(784, 0.48, 0.55, 'triangle', 0.12);
+}
+
 /* ---------- ciclo del juego ---------- */
 
 function startGame(mode, names) {
+  ensureAudio();
   state.mode = mode;
   if (mode === 'cpu') {
     state.players = [
@@ -99,6 +159,7 @@ function nextRound() {
   state.discard = [];
   state.players.forEach((p) => { p.cards = []; });
   state.current = (state.round - 1) % state.players.length; // rota quién empieza
+  state.turnsTaken = 0;
   state.drawn = 0;
   state.pendingSteal = null;
   state.lastCard = null;
@@ -136,6 +197,7 @@ function handleBust() {
   state.busy = true;
   render();
   showBustBanner();
+  playBust();
   vibrate([80, 60, 120]);
   setTimeout(() => {
     applyBust();
@@ -162,7 +224,9 @@ function doSteal() {
 function endTurn() {
   state.pendingSteal = null;
   state.drawn = 0;
-  if (state.deck.length === 0) {
+  state.turnsTaken++;
+  // la mano acaba cuando todos los jugadores han sacado (o no hay mazo)
+  if (state.turnsTaken >= state.players.length || state.deck.length === 0) {
     endRound();
     return;
   }
@@ -185,10 +249,12 @@ function endRound() {
 
 function onDeckTap() {
   if (state.busy || currentPlayer().cpu || state.deck.length === 0) return;
+  ensureAudio();
   if (drawCard() === 'bust') {
     handleBust();
     return;
   }
+  if (state.pendingSteal !== null) playSteal();
   render();
   // mazo agotado y nada que robar: la ronda acaba sola
   if (state.deck.length === 0 && state.pendingSteal === null) {
@@ -199,6 +265,7 @@ function onDeckTap() {
 
 function onSteal() {
   if (state.busy || currentPlayer().cpu || state.pendingSteal === null) return;
+  ensureAudio();
   doSteal();
   render();
   if (state.deck.length === 0) {
@@ -248,6 +315,7 @@ function maybeCpuTurn() {
       drawnByCpu++;
       render();
       showBustBanner();
+      playBust();
       setTimeout(() => {
         applyBust();
         hideBustBanner();
@@ -492,6 +560,7 @@ function showRoundEnd() {
     verdict = `🏅 ${winners[0].name} gana${winners[0].name === 'Tú' ? 's' : ''} la ronda`;
   }
 
+  playRound();
   showOverlay(`
     <h2 class="subtitle">Fin de la ronda ${state.round}</h2>
     <p class="big-result">${verdict}</p>
@@ -513,6 +582,7 @@ function showFinal() {
     verdict = winners[0].cpu ? '😅 Gana la máquina…' : `🏆 ¡Gana ${esc(winners[0].name)}!`;
   }
 
+  playWin();
   showOverlay(`
     <h1 class="title">🧶 Pelusa</h1>
     <p class="big-result">${verdict}</p>

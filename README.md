@@ -8,8 +8,12 @@ Juego de cartas tradicional llevado al móvil, hecho con HTML, CSS y JavaScript 
 - En tu turno tocas el mazo para sacar cartas, tantas como quieras, y se colocan sobre tu mesa.
 - Si sacas un número que un rival tiene sobre la mesa, puedes **robarle esas cartas** — pero solo antes de sacar la siguiente carta. Si sacas otra antes de robar, pierdes la ocasión.
 - ⚠️ Si sacas un número que **ya tienes tú**, haces **pelusa**: se retiran todas tus cartas (te quedas sin puntos) y termina tu turno.
-- La ronda termina cuando se agota el mazo y cada jugador suma el valor de sus cartas.
+- Cada jugador saca **una vez por ronda**: cuando todos han tenido su turno, se recuentan los puntos y empieza la siguiente mano.
 - Se juegan **3 rondas** (rotando quién empieza). Gana quien acumule más puntos en total.
+
+## Sonidos
+
+Generados con Web Audio API (sin archivos externos): aviso de robo disponible, pelusa, cambio de ronda y final de partida.
 
 ## Modos de juego
 
