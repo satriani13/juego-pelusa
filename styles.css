@@ -64,6 +64,65 @@ body {
 .dot.done   { background: var(--gold); }
 .dot.active { background: var(--gold); box-shadow: 0 0 8px var(--gold); }
 
+/* ---------- rivales (filas compactas) ---------- */
+#rivals {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.rival {
+  background: var(--panel);
+  border: 1.5px solid transparent;
+  border-radius: 12px;
+  padding: 7px 10px;
+  flex-shrink: 0;
+  transition: background 0.3s, border-color 0.3s;
+}
+
+.rival.active {
+  background: var(--panel-active);
+  border-color: rgba(244, 198, 77, 0.55);
+}
+
+.rival-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 12px;
+  opacity: 0.9;
+  margin-bottom: 5px;
+}
+
+.rival-head .rn { font-weight: 800; font-size: 13.5px; opacity: 1; }
+.rival.active .rn::after { content: " ◂ juega"; color: var(--gold); font-size: 10.5px; }
+.rival-head b { color: var(--gold); }
+
+.rival-stacks {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  min-height: 46px;
+  align-items: center;
+}
+
+.rival-stacks .stack {
+  width: 34px;
+  min-width: 34px;
+  height: 44px;
+  max-height: 44px;
+  aspect-ratio: auto;
+  font-size: 17px;
+  border-bottom-width: 3px;
+}
+
+.rival-stacks .stack .cnt { font-size: 9.5px; padding: 2px 4px; }
+
+.no-cards { font-size: 11.5px; opacity: 0.45; font-style: italic; }
+
 /* ---------- paneles de jugador ---------- */
 .panel {
   flex: 1;
@@ -298,6 +357,86 @@ body {
 }
 
 .hidden { display: none !important; }
+
+/* ---------- aviso de pelusa ---------- */
+#bust-banner {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgba(130, 20, 25, 0.62);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  animation: bustFlash 0.4s ease-out;
+}
+
+.bb-title {
+  font-size: 52px;
+  font-weight: 900;
+  color: #fff;
+  text-shadow: 0 4px 0 rgba(0,0,0,0.45);
+  animation: bustPop 0.5s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+
+.bb-sub {
+  font-size: 17px;
+  font-weight: 700;
+  color: #ffd9d9;
+  text-align: center;
+  padding: 0 24px;
+}
+
+@keyframes bustPop {
+  0%   { transform: scale(0.3) rotate(-8deg); opacity: 0; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+
+@keyframes bustFlash {
+  0%   { background: rgba(220, 40, 45, 0.85); }
+  100% { background: rgba(130, 20, 25, 0.62); }
+}
+
+/* ---------- configuración multijugador ---------- */
+#setup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.setup-row { display: flex; gap: 8px; }
+
+.setup-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(255,255,255,0.25);
+  background: rgba(255,255,255,0.08);
+  color: var(--cream);
+  font-size: 15px;
+  font-family: inherit;
+  font-weight: 600;
+}
+
+.setup-row input:focus {
+  outline: none;
+  border-color: var(--gold);
+}
+
+.setup-row .rm {
+  width: 44px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 12px;
+  background: rgba(255, 90, 90, 0.18);
+  color: #ff9c9c;
+  font-size: 15px;
+  cursor: pointer;
+}
 
 /* ---------- pantallas superpuestas ---------- */
 #overlay {

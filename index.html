@@ -20,14 +20,8 @@
       </div>
     </header>
 
-    <!-- Jugador de arriba (rival / Jugador 2) -->
-    <section class="panel" id="panel-top">
-      <div class="panel-head">
-        <span class="p-name" id="name-1">Máquina</span>
-        <span class="p-score"><b id="pts-1">0</b> pts · Total <b id="total-1">0</b></span>
-      </div>
-      <div class="stacks" id="stacks-1"></div>
-    </section>
+    <!-- Rivales (uno o varios) -->
+    <section id="rivals"></section>
 
     <!-- Centro de la mesa -->
     <section id="table-center">
@@ -51,15 +45,21 @@
       </div>
     </section>
 
-    <!-- Jugador de abajo (tú / Jugador 1) -->
-    <section class="panel" id="panel-bottom">
+    <!-- Jugador activo (abajo) -->
+    <section class="panel" id="panel-me">
       <div class="panel-head">
-        <span class="p-name" id="name-0">Tú</span>
-        <span class="p-score"><b id="pts-0">0</b> pts · Total <b id="total-0">0</b></span>
+        <span class="p-name" id="me-name">Tú</span>
+        <span class="p-score"><b id="me-pts">0</b> pts · Total <b id="me-total">0</b></span>
       </div>
-      <div class="stacks" id="stacks-0"></div>
+      <div class="stacks" id="me-stacks"></div>
     </section>
 
+  </div>
+
+  <!-- Aviso de pelusa (carta duplicada) -->
+  <div id="bust-banner" class="hidden">
+    <div class="bb-title">💥 ¡PELUSA!</div>
+    <div class="bb-sub" id="bust-msg">Pierdes todas tus cartas</div>
   </div>
 
   <!-- Pantallas superpuestas -->
@@ -69,13 +69,14 @@
         <h1 class="title">🧶 Pelusa</h1>
         <p class="rules">
           Saca cartas del mazo, las que quieras. Si sacas un número que
-          tiene tu rival sobre la mesa, <b>¡róbale esas cartas!</b>
-          Pero date prisa: si sacas otra carta antes, pierdes la ocasión.
-          Cuando se acabe el mazo se suman los puntos. ¡Gana quien sume
-          más tras 3 rondas!
+          tiene un rival sobre la mesa, <b>¡róbale esas cartas!</b>
+          (pero si sacas otra carta antes, pierdes la ocasión).
+          ¡Cuidado! Si sacas un número que <b>ya tienes tú</b>, haces
+          <b>pelusa</b>: pierdes todas tus cartas. Cuando se acabe el mazo
+          se suman los puntos. ¡Gana quien sume más tras 3 rondas!
         </p>
         <button class="btn btn-primary" onclick="startGame('cpu')">🤖 Jugar contra la máquina</button>
-        <button class="btn btn-secondary" onclick="startGame('2p')">👥 2 jugadores (mismo móvil)</button>
+        <button class="btn btn-secondary" onclick="showSetup()">👥 Multijugador (2-6)</button>
       </div>
     </div>
   </div>

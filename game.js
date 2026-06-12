@@ -2,20 +2,24 @@
 
 /* ============ Pelusa · lógica del juego ============
  * 60 cartas (1-10, 6 copias). En tu turno sacas cartas del mazo,
- * las que quieras. Si la carta sacada coincide con un número que el
+ * las que quieras. Si la carta sacada coincide con un número que un
  * rival tiene en la mesa, puedes robarle esas cartas, pero solo
- * antes de sacar la siguiente. La ronda acaba al agotarse el mazo.
- * 3 rondas; gana quien acumule más puntos.
+ * antes de sacar la siguiente. Si sacas un número que YA TIENES TÚ,
+ * haces "pelusa": pierdes todas tus cartas y acaba tu turno.
+ * La ronda acaba al agotarse el mazo. 3 rondas; gana quien acumule
+ * más puntos. De 2 a 6 jugadores (o contra la máquina).
  * =================================================== */
 
 const TOTAL_ROUNDS = 3;
 const COPIES = 6;
 const MAX_NUM = 10;
+const MAX_PLAYERS = 6;
 
 const state = {
-  mode: null,          // 'cpu' | '2p'
+  mode: null,          // 'cpu' | 'multi'
   round: 0,
   deck: [],
+  discard: [],         // cartas retiradas por pelusa
   players: [],
   current: 0,          // índice del jugador que juega
   drawn: 0,            // cartas sacadas en el turno actual
@@ -23,6 +27,8 @@ const state = {
   lastCard: null,
   busy: false,         // bloquea la entrada durante animaciones / turno CPU
 };
+
+let setupNames = []; // nombres en la pantalla de configuración multijugador
 
 const $ = (id) => document.getElementById(id);
 
@@ -49,12 +55,21 @@ function totalScore(player) {
   return player.scores.reduce((a, b) => a + b, 0);
 }
 
-function opponent() {
-  return state.players[1 - state.current];
-}
-
 function currentPlayer() {
   return state.players[state.current];
+}
+
+// rivales en orden de asiento a partir del jugador actual
+function rivals() {
+  const out = [];
+  for (let i = 1; i < state.players.length; i++) {
+    out.push(state.players[(state.current + i) % state.players.length]);
+  }
+  return out;
+}
+
+function rivalsWith(n) {
+  return rivals().filter((p) => p.cards.includes(n));
 }
 
 function vibrate(ms) {
@@ -63,12 +78,16 @@ function vibrate(ms) {
 
 /* ---------- ciclo del juego ---------- */
 
-function startGame(mode) {
+function startGame(mode, names) {
   state.mode = mode;
-  state.players = [
-    { name: mode === 'cpu' ? 'Tú' : 'Jugador 1', cpu: false, cards: [], scores: [] },
-    { name: mode === 'cpu' ? 'Máquina' : 'Jugador 2', cpu: mode === 'cpu', cards: [], scores: [] },
-  ];
+  if (mode === 'cpu') {
+    state.players = [
+      { name: 'Tú', cpu: false, cards: [], scores: [] },
+      { name: 'Máquina', cpu: true, cards: [], scores: [] },
+    ];
+  } else {
+    state.players = names.map((name) => ({ name, cpu: false, cards: [], scores: [] }));
+  }
   state.round = 0;
   hideOverlay();
   nextRound();
@@ -77,8 +96,9 @@ function startGame(mode) {
 function nextRound() {
   state.round++;
   state.deck = newDeck();
+  state.discard = [];
   state.players.forEach((p) => { p.cards = []; });
-  state.current = (state.round - 1) % 2; // alterna quién empieza cada ronda
+  state.current = (state.round - 1) % state.players.length; // rota quién empieza
   state.drawn = 0;
   state.pendingSteal = null;
   state.lastCard = null;
@@ -88,23 +108,53 @@ function nextRound() {
   maybeCpuTurn();
 }
 
+// Devuelve 'bust' si la carta sale duplicada, si no la añade a la mesa
 function drawCard() {
   const n = state.deck.pop();
-  currentPlayer().cards.push(n);
+  const p = currentPlayer();
   state.lastCard = n;
   state.drawn++;
-  // sacar otra carta anula el robo anterior pendiente
-  state.pendingSteal = opponent().cards.includes(n) ? n : null;
   animateLastCard();
+  if (p.cards.includes(n)) {
+    state.pendingSteal = null;
+    return 'bust';
+  }
+  p.cards.push(n);
+  // sacar otra carta anula el robo anterior pendiente
+  state.pendingSteal = rivalsWith(n).length ? n : null;
+  return 'ok';
 }
 
+// Pelusa: se retiran todas las cartas del jugador (y la carta sacada)
+function applyBust() {
+  const p = currentPlayer();
+  state.discard.push(state.lastCard, ...p.cards);
+  p.cards = [];
+}
+
+function handleBust() {
+  state.busy = true;
+  render();
+  showBustBanner();
+  vibrate([80, 60, 120]);
+  setTimeout(() => {
+    applyBust();
+    hideBustBanner();
+    state.busy = false;
+    endTurn();
+  }, 1800);
+}
+
+// Roba el número pendiente a TODOS los rivales que lo tengan
 function doSteal() {
   const n = state.pendingSteal;
   if (n === null) return;
-  const rival = opponent();
-  const stolen = rival.cards.filter((c) => c === n);
-  rival.cards = rival.cards.filter((c) => c !== n);
-  currentPlayer().cards.push(...stolen);
+  const me = currentPlayer();
+  rivalsWith(n).forEach((rival) => {
+    const stolen = rival.cards.filter((c) => c === n);
+    rival.cards = rival.cards.filter((c) => c !== n);
+    me.cards.push(...stolen);
+  });
   state.pendingSteal = null;
   vibrate(60);
 }
@@ -116,7 +166,7 @@ function endTurn() {
     endRound();
     return;
   }
-  state.current = 1 - state.current;
+  state.current = (state.current + 1) % state.players.length;
   render();
   maybeCpuTurn();
 }
@@ -135,7 +185,10 @@ function endRound() {
 
 function onDeckTap() {
   if (state.busy || currentPlayer().cpu || state.deck.length === 0) return;
-  drawCard();
+  if (drawCard() === 'bust') {
+    handleBust();
+    return;
+  }
   render();
   // mazo agotado y nada que robar: la ronda acaba sola
   if (state.deck.length === 0 && state.pendingSteal === null) {
@@ -161,14 +214,47 @@ function onStand() {
 
 /* ---------- turno de la máquina ---------- */
 
+// copias de un número que quedan en el mazo (las visibles y retiradas no cuentan)
+function copiesLeftInDeck(n) {
+  let seen = state.discard.filter((c) => c === n).length;
+  state.players.forEach((p) => { seen += p.cards.filter((c) => c === n).length; });
+  return COPIES - seen;
+}
+
+// probabilidad de hacer pelusa en la siguiente carta
+function bustChance(player) {
+  if (state.deck.length === 0) return 0;
+  const distinct = [...new Set(player.cards)];
+  const dangerous = distinct.reduce((acc, n) => acc + copiesLeftInDeck(n), 0);
+  return dangerous / state.deck.length;
+}
+
+function cpuShouldContinue(drawnByCpu) {
+  if (state.deck.length === 0) return false;
+  if (drawnByCpu >= 5) return false;
+  const risk = bustChance(currentPlayer());
+  // al principio del turno arriesga más; con botín acumulado se planta antes
+  const threshold = drawnByCpu < 2 ? 0.4 : 0.22;
+  return risk < threshold;
+}
+
 function maybeCpuTurn() {
   if (!currentPlayer().cpu || state.deck.length === 0) return;
   state.busy = true;
-  const target = 2 + Math.floor(Math.random() * 3); // sacará 2-4 cartas
   let drawnByCpu = 0;
 
   const step = () => {
-    drawCard();
+    if (drawCard() === 'bust') {
+      drawnByCpu++;
+      render();
+      showBustBanner();
+      setTimeout(() => {
+        applyBust();
+        hideBustBanner();
+        finish();
+      }, 1800);
+      return;
+    }
     drawnByCpu++;
     render();
     setTimeout(() => {
@@ -176,10 +262,10 @@ function maybeCpuTurn() {
         doSteal();
         render();
       }
-      if (state.deck.length === 0 || drawnByCpu >= target) {
-        setTimeout(finish, 500);
-      } else {
+      if (cpuShouldContinue(drawnByCpu)) {
         setTimeout(step, 650);
+      } else {
+        setTimeout(finish, 500);
       }
     }, 650);
   };
@@ -194,6 +280,11 @@ function maybeCpuTurn() {
 
 /* ---------- renderizado ---------- */
 
+// En modo CPU el humano siempre va abajo; en multijugador, el que juega
+function bottomPlayerIndex() {
+  return state.mode === 'cpu' ? 0 : state.current;
+}
+
 function render() {
   const isHumanTurn = !currentPlayer().cpu && !state.busy;
 
@@ -204,15 +295,30 @@ function render() {
     dot.classList.toggle('active', i === state.round - 1);
   });
 
-  // paneles de jugador
-  state.players.forEach((p, i) => {
-    $(`name-${i}`).textContent = p.name;
-    $(`pts-${i}`).textContent = sum(p.cards);
-    $(`total-${i}`).textContent = totalScore(p);
-    renderStacks(i);
-  });
-  $('panel-bottom').classList.toggle('active', state.current === 0);
-  $('panel-top').classList.toggle('active', state.current === 1);
+  // panel inferior
+  const me = state.players[bottomPlayerIndex()];
+  $('me-name').textContent = me.name;
+  $('me-pts').textContent = sum(me.cards);
+  $('me-total').textContent = totalScore(me);
+  $('me-stacks').innerHTML = stacksHtml(me, bottomPlayerIndex());
+  $('panel-me').classList.toggle('active', state.current === bottomPlayerIndex());
+
+  // rivales (todos los demás, en orden de asiento)
+  const bottom = bottomPlayerIndex();
+  let rivalsHtml = '';
+  for (let i = 1; i < state.players.length; i++) {
+    const idx = (bottom + i) % state.players.length;
+    const p = state.players[idx];
+    rivalsHtml += `
+      <div class="rival ${idx === state.current ? 'active' : ''}">
+        <div class="rival-head">
+          <span class="rn">${esc(p.name)}</span>
+          <span><b>${sum(p.cards)}</b> pts · Total <b>${totalScore(p)}</b></span>
+        </div>
+        <div class="rival-stacks">${stacksHtml(p, idx) || '<span class="no-cards">sin cartas</span>'}</div>
+      </div>`;
+  }
+  $('rivals').innerHTML = rivalsHtml;
 
   // mazo
   $('deck-count').textContent = state.deck.length;
@@ -237,7 +343,7 @@ function render() {
   if (cp.cpu) {
     msg = '🤖 La máquina está jugando…';
   } else if (state.pendingSteal !== null) {
-    msg = `¡El rival tiene ${state.pendingSteal === 1 ? 'unos' : ''} ${state.pendingSteal}! Roba o sigue sacando`;
+    msg = `¡Hay ${state.pendingSteal} sobre la mesa! Roba o sigue sacando`;
   } else if (state.drawn === 0) {
     msg = `${cp.name === 'Tú' ? 'Tu turno' : 'Turno de ' + cp.name} — toca el mazo`;
   } else {
@@ -250,7 +356,8 @@ function render() {
   const standBtn = $('btn-stand');
   if (isHumanTurn && state.pendingSteal !== null) {
     const n = state.pendingSteal;
-    const count = opponent().cards.filter((c) => c === n).length;
+    let count = 0;
+    rivalsWith(n).forEach((p) => { count += p.cards.filter((c) => c === n).length; });
     stealBtn.textContent = `🫳 Robar ${count}×${n} (+${count * n})`;
     stealBtn.classList.remove('hidden');
   } else {
@@ -264,22 +371,19 @@ function render() {
   }
 }
 
-function renderStacks(playerIndex) {
-  const p = state.players[playerIndex];
+function stacksHtml(player, playerIndex) {
   const counts = {};
-  p.cards.forEach((c) => { counts[c] = (counts[c] || 0) + 1; });
+  player.cards.forEach((c) => { counts[c] = (counts[c] || 0) + 1; });
 
-  // resaltar las pilas robables del rival
-  const stealableHere =
-    state.pendingSteal !== null && playerIndex === 1 - state.current;
-
+  // resaltar las pilas robables de los rivales
+  const isRival = playerIndex !== state.current;
   let html = '';
   for (let n = 1; n <= MAX_NUM; n++) {
     if (!counts[n]) continue;
-    const cls = stealableHere && n === state.pendingSteal ? 'stack stealable' : 'stack';
-    html += `<div class="${cls}" style="--h:${n * 33}">${n}<span class="cnt">×${counts[n]}</span></div>`;
+    const stealable = isRival && state.pendingSteal === n;
+    html += `<div class="stack ${stealable ? 'stealable' : ''}" style="--h:${n * 33}">${n}<span class="cnt">×${counts[n]}</span></div>`;
   }
-  $(`stacks-${playerIndex}`).innerHTML = html;
+  return html;
 }
 
 function animateLastCard() {
@@ -287,6 +391,63 @@ function animateLastCard() {
   last.classList.remove('flip');
   void last.offsetWidth; // reinicia la animación
   last.classList.add('flip');
+}
+
+function showBustBanner() {
+  const cp = currentPlayer();
+  $('bust-msg').textContent = `${cp.name === 'Tú' ? 'Pierdes' : cp.name + ' pierde'} todas sus cartas (${sum(cp.cards)} pts)`;
+  $('bust-banner').classList.remove('hidden');
+}
+
+function hideBustBanner() {
+  $('bust-banner').classList.add('hidden');
+}
+
+function esc(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/* ---------- configuración multijugador ---------- */
+
+function showSetup() {
+  setupNames = ['Jugador 1', 'Jugador 2'];
+  showOverlay(`
+    <h2 class="subtitle">👥 Multijugador</h2>
+    <p class="rules">De 2 a ${MAX_PLAYERS} jugadores en el mismo móvil, por turnos.</p>
+    <div id="setup-list"></div>
+    <button class="btn btn-secondary" id="btn-add-player" onclick="addPlayerRow()">➕ Añadir jugador</button>
+    <button class="btn btn-primary" onclick="startMultiplayer()">🎲 Empezar partida</button>
+  `);
+  renderSetupList();
+}
+
+function renderSetupList() {
+  $('setup-list').innerHTML = setupNames.map((name, i) => `
+    <div class="setup-row">
+      <input type="text" maxlength="14" value="${esc(name)}" placeholder="Jugador ${i + 1}"
+             oninput="setupNames[${i}] = this.value">
+      ${setupNames.length > 2 ? `<button class="rm" onclick="removePlayerRow(${i})">✖</button>` : ''}
+    </div>
+  `).join('');
+  const addBtn = $('btn-add-player');
+  if (addBtn) addBtn.classList.toggle('hidden', setupNames.length >= MAX_PLAYERS);
+}
+
+function addPlayerRow() {
+  if (setupNames.length >= MAX_PLAYERS) return;
+  setupNames.push(`Jugador ${setupNames.length + 1}`);
+  renderSetupList();
+}
+
+function removePlayerRow(i) {
+  if (setupNames.length <= 2) return;
+  setupNames.splice(i, 1);
+  renderSetupList();
+}
+
+function startMultiplayer() {
+  const names = setupNames.map((n, i) => n.trim() || `Jugador ${i + 1}`);
+  startGame('multi', names);
 }
 
 /* ---------- pantallas superpuestas ---------- */
@@ -303,7 +464,7 @@ function hideOverlay() {
 function scoreTableHtml(highlightWinner) {
   const totals = state.players.map(totalScore);
   const best = Math.max(...totals);
-  const roundsPlayed = state.players[0].scores.length;
+  const roundsPlayed = Math.max(...state.players.map((p) => p.scores.length));
 
   let head = '<tr><th>Jugador</th>';
   for (let r = 1; r <= roundsPlayed; r++) head += `<th>R${r}</th>`;
@@ -312,7 +473,7 @@ function scoreTableHtml(highlightWinner) {
   let body = '';
   state.players.forEach((p, i) => {
     const winner = highlightWinner && totals[i] === best;
-    body += `<tr class="${winner ? 'winner' : ''}"><td>${p.name}</td>`;
+    body += `<tr class="${winner ? 'winner' : ''}"><td>${esc(p.name)}</td>`;
     p.scores.forEach((s) => { body += `<td>${s}</td>`; });
     body += `<td class="total-col">${totals[i]}</td></tr>`;
   });
@@ -321,13 +482,15 @@ function scoreTableHtml(highlightWinner) {
 }
 
 function showRoundEnd() {
-  const [a, b] = state.players;
-  const lastA = a.scores[a.scores.length - 1];
-  const lastB = b.scores[b.scores.length - 1];
+  const lastScores = state.players.map((p) => p.scores[p.scores.length - 1]);
+  const best = Math.max(...lastScores);
+  const winners = state.players.filter((_, i) => lastScores[i] === best);
   let verdict;
-  if (lastA > lastB) verdict = `🏅 ${a.name} gana${a.name === 'Tú' ? 's' : ''} la ronda`;
-  else if (lastB > lastA) verdict = `🏅 ${b.name} gana la ronda`;
-  else verdict = '🤝 Ronda empatada';
+  if (winners.length > 1) {
+    verdict = `🤝 Empate entre ${winners.map((p) => p.name).join(' y ')}`;
+  } else {
+    verdict = `🏅 ${winners[0].name} gana${winners[0].name === 'Tú' ? 's' : ''} la ronda`;
+  }
 
   showOverlay(`
     <h2 class="subtitle">Fin de la ronda ${state.round}</h2>
@@ -339,22 +502,29 @@ function showRoundEnd() {
 
 function showFinal() {
   const totals = state.players.map(totalScore);
+  const best = Math.max(...totals);
+  const winners = state.players.filter((_, i) => totals[i] === best);
   let verdict;
-  if (totals[0] > totals[1]) {
-    verdict = state.mode === 'cpu' ? '🏆 ¡Has ganado!' : `🏆 ¡Gana ${state.players[0].name}!`;
-  } else if (totals[1] > totals[0]) {
-    verdict = state.mode === 'cpu' ? '😅 Gana la máquina…' : `🏆 ¡Gana ${state.players[1].name}!`;
+  if (winners.length > 1) {
+    verdict = `🤝 ¡Empate entre ${winners.map((p) => p.name).join(' y ')}!`;
+  } else if (winners[0].name === 'Tú') {
+    verdict = '🏆 ¡Has ganado!';
   } else {
-    verdict = '🤝 ¡Empate!';
+    verdict = winners[0].cpu ? '😅 Gana la máquina…' : `🏆 ¡Gana ${esc(winners[0].name)}!`;
   }
 
   showOverlay(`
     <h1 class="title">🧶 Pelusa</h1>
     <p class="big-result">${verdict}</p>
     ${scoreTableHtml(true)}
-    <button class="btn btn-primary" onclick="startGame(state.mode)">🔄 Jugar otra vez</button>
+    <button class="btn btn-primary" onclick="replay()">🔄 Jugar otra vez</button>
     <button class="btn btn-secondary" onclick="location.reload()">🏠 Menú principal</button>
   `);
+}
+
+function replay() {
+  if (state.mode === 'cpu') startGame('cpu');
+  else startGame('multi', state.players.map((p) => p.name));
 }
 
 /* ---------- arranque ---------- */
